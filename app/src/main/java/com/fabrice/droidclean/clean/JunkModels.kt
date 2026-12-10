@@ -1,5 +1,6 @@
 package com.fabrice.droidclean.clean
 
+import com.fabrice.droidclean.util.Formats
 import java.io.File
 
 /**
@@ -16,7 +17,12 @@ enum class JunkCategory {
     /** Caches de DroidClean lui-même. Sans risque. */
     APP_CACHE,
 
-    /** Sous-dossiers `cache`/`tmp` d'autres apps dans `Android/media`. Sans risque. */
+    /**
+     * Sous-dossiers `cache`/`tmp` d'autres apps dans `Android/media`.
+     *
+     * Un dossier nommé `tmp`/`temp` n'est pas forcément un cache : il peut
+     * contenir un travail en cours. Il n'est donc pas coché d'office.
+     */
     APP_MEDIA_CACHE,
 
     /** Dossiers `Android/media/<paquet>` d'applications désinstallées. */
@@ -25,7 +31,10 @@ enum class JunkCategory {
     /** Vignettes régénérables (`.thumbnails`). */
     THUMBNAILS,
 
-    /** `LOST.DIR` : fragments récupérés par le système de fichiers. */
+    /**
+     * `LOST.DIR` : fragments récupérés par le système de fichiers après une
+     * coupure. Ils peuvent contenir des données utilisateur : jamais automatique.
+     */
     LOST_DIR,
 
     /** Dossiers vides. Ne libèrent rien, mais font le ménage. */
@@ -33,11 +42,13 @@ enum class JunkCategory {
     ;
 
     /**
-     * Une catégorie est « sûre » si son contenu se régénère ou n'a aucune valeur :
-     * elle peut être cochée d'office et nettoyée automatiquement.
+     * Une catégorie est « sûre » si Android la régénère à l'identique : seuls les
+     * caches de l'application et les vignettes. Tout le reste peut contenir des
+     * données de l'utilisateur (fragments `LOST.DIR`, dossiers `tmp` d'autres
+     * apps) et n'est donc jamais coché ni nettoyé automatiquement.
      */
     val isSafe: Boolean
-        get() = this != DOWNLOADS && this != LEFTOVER
+        get() = this == APP_CACHE || this == THUMBNAILS
 }
 
 /** Un élément nettoyable : un fichier ou une arborescence, avec sa taille déjà mesurée. */
@@ -91,8 +102,9 @@ data class JunkFilter(
         if (item.category !in categories) return false
         if (item.sizeBytes < minBytes) return false
         if (olderThanDays > 0) {
-            val ageDays = (now - item.lastModified) / 86_400_000L
-            if (item.lastModified <= 0L || ageDays < olderThanDays) return false
+            // Même règle que l'affichage : une date inconnue ou future n'a pas d'âge.
+            val ageDays = Formats.daysSince(item.lastModified, now)
+            if (ageDays < 0 || ageDays < olderThanDays) return false
         }
         return true
     }
