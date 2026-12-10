@@ -68,8 +68,23 @@ object FileDeleter {
     private fun isDeletable(file: File, protectedPaths: Set<String>): Boolean {
         if (file.parentFile == null) return false
         if (FileTree.isSymlink(file)) return false
+        return !isProtected(file, protectedPaths)
+    }
+
+    /**
+     * Un chemin est protégé s'il est égal à une entrée protégée, **ou situé
+     * dedans**, **ou parent** d'une entrée protégée. Sans le second sens, un
+     * dossier parent emporterait un fichier protégé qu'il contient : c'est le
+     * garde-fou de dernier recours, il doit protéger dans les deux sens.
+     */
+    internal fun isProtected(file: File, protectedPaths: Set<String>): Boolean {
+        if (protectedPaths.isEmpty()) return false
         val path = file.absolutePath
-        return protectedPaths.none { path == it || path.startsWith("$it/") }
+        return protectedPaths.any { protected ->
+            path == protected ||
+                path.startsWith("$protected/") ||
+                protected.startsWith("$path/")
+        }
     }
 
     private fun deleteTree(root: File, acc: Accumulator) {
@@ -88,7 +103,9 @@ object FileDeleter {
         while (stack.isNotEmpty()) {
             val dir = stack.removeLast()
             postOrder.add(dir)
-            val children = dir.listFiles() ?: continue
+            // listFiles() peut lever SecurityException : un dossier illisible est
+            // un échec, pas une raison de faire tomber l'activité en plein nettoyage.
+            val children = runCatching { dir.listFiles() }.getOrNull() ?: continue
             for (child in children) {
                 when {
                     FileTree.isSymlink(child) -> deleteLeaf(child, acc, countBytes = false)
@@ -99,7 +116,7 @@ object FileDeleter {
         }
         // Les dossiers les plus profonds ont été empilés en dernier : on remonte.
         for (dir in postOrder.asReversed()) {
-            if (dir.delete()) {
+            if (runCatching { dir.delete() }.getOrDefault(false)) {
                 acc.dirs++
                 acc.paths.add(dir.absolutePath)
             } else {
@@ -111,7 +128,7 @@ object FileDeleter {
     private fun deleteLeaf(file: File, acc: Accumulator, countBytes: Boolean = true) {
         // La taille se lit AVANT la suppression, sinon on compte toujours zéro.
         val size = if (countBytes) file.length() else 0L
-        if (file.delete()) {
+        if (runCatching { file.delete() }.getOrDefault(false)) {
             acc.freed += size
             acc.files++
             acc.paths.add(file.absolutePath)
