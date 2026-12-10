@@ -127,6 +127,25 @@ class FileDeleterTest {
     }
 
     @Test
+    fun `parent d'un chemin protégé - refusé dans les deux sens`() {
+        // Régression : le garde-fou ne testait que « enfant d'un protégé » ;
+        // supprimer le parent emportait le fichier protégé.
+        val parent = temp.newFolder("parent")
+        val protege = File(parent, "donnees").apply { mkdirs() }
+        val precieux = file(protege, "precieux.bin", 321)
+
+        val outcome = FileDeleter.delete(
+            items = listOf(item(parent)),
+            protectedPaths = setOf(protege.absolutePath),
+        )
+
+        assertEquals(0L, outcome.freedBytes)
+        assertEquals(1, outcome.failed)
+        assertTrue(precieux.exists())
+        assertTrue(parent.exists())
+    }
+
+    @Test
     fun `somme de deux résultats`() {
         val a = FileDeleter.Outcome(10, 1, 0, 0, listOf("/a"))
         val b = FileDeleter.Outcome(5, 0, 1, 2, listOf("/b"))

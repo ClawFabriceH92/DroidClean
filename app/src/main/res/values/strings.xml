@@ -39,13 +39,14 @@
     <string name="clean_history_none">Aucun nettoyage ce mois-ci</string>
     <string name="clean_freed">%1$s libérés</string>
     <string name="clean_trashed">%1$s mis à la corbeille (récupérables ~30 jours)</string>
-    <string name="clean_failed">%1$d élément(s) non supprimable(s)</string>
+    <string name="clean_failed">%1$d élément(s) laissé(s) en place — suppression impossible</string>
     <string name="clean_nothing">Rien à nettoyer</string>
 
     <!-- Écran de sélection -->
     <string name="junk_title">Éléments nettoyables</string>
     <string name="junk_scanning">Analyse du stockage…</string>
     <string name="junk_empty">Rien à nettoyer ici. Votre stockage est déjà propre.</string>
+    <string name="junk_empty_filtered">Aucun élément ne correspond aux filtres. Décochez « Sans risque », « Plus de 10 Mo » ou « Plus de 30 jours » pour revoir la liste.</string>
     <string name="junk_summary">%1$s sélectionnés sur %2$s détectés</string>
     <string name="junk_nothing_selected">Aucun élément sélectionné</string>
     <string name="junk_selection">%1$d élément(s) — %2$s</string>
@@ -61,6 +62,7 @@
     <string name="junk_confirm_title">Confirmer le nettoyage</string>
     <string name="junk_confirm_message">%1$d élément(s), %2$s au total.\n\nLes caches sont supprimés définitivement. Vos documents partent à la corbeille du système, où ils restent récupérables environ 30 jours.</string>
     <string name="junk_confirm_message_no_trash">%1$d élément(s), %2$s au total.\n\nCette suppression est définitive : la corbeille est désactivée dans les réglages.</string>
+    <string name="junk_confirm_message_trash_unavailable">%1$d élément(s), %2$s au total.\n\nLa corbeille du système n\'est pas disponible sur cet appareil (Android 11 requis) : vos documents ne seront pas supprimés. Désactivez « Passer par la corbeille » dans les réglages si vous acceptez une suppression définitive.</string>
     <string name="junk_confirm_action">Nettoyer</string>
     <string name="junk_category_header">%1$s — %2$s</string>
 
@@ -96,6 +98,7 @@
     <string name="analyze_delete">Supprimer ce fichier</string>
     <string name="analyze_deleted">%1$s libérés</string>
     <string name="analyze_delete_failed">Suppression impossible.</string>
+    <string name="analyze_delete_no_trash">Suppression impossible : la corbeille du système n\'existe pas sur cet appareil (Android 11 requis). Désactivez « Passer par la corbeille » dans les réglages pour supprimer définitivement.</string>
 
     <!-- Applications -->
     <string name="apps_title">📱 Applications</string>
@@ -177,6 +180,9 @@
     <string name="update_downloading_description">Téléchargement de la version %1$s</string>
     <string name="update_progress">Téléchargement : %1$d %%</string>
     <string name="update_download_failed">Le téléchargement a échoué.</string>
+    <string name="update_retry">Réessayer</string>
+    <string name="update_pending_wifi">En attente de Wi-Fi pour télécharger la mise à jour.</string>
+    <string name="update_cancelled">Téléchargement annulé.</string>
     <string name="update_ready">Mise à jour prête à installer</string>
     <string name="update_install">Installer</string>
     <string name="update_permission_needed">Autorisez d\'abord l\'installation d\'applications inconnues.</string>
@@ -191,7 +197,7 @@
     <string name="maintenance_auto_clean">Nettoyer les caches chaque semaine</string>
     <string name="maintenance_auto_clean_hint">En arrière-plan, appareil au repos. Ne touche jamais à vos documents.</string>
     <string name="maintenance_use_trash">Passer par la corbeille du système</string>
-    <string name="maintenance_use_trash_hint">Vos documents restent récupérables environ 30 jours. Sans cette option, la suppression est définitive.</string>
+    <string name="maintenance_use_trash_hint">Vos documents restent récupérables environ 30 jours (Android 11 et plus). Sans cette option, la suppression est définitive.</string>
     <string name="maintenance_battery_tracking">Mesurer l\'autonomie de la batterie</string>
     <string name="maintenance_battery_tracking_hint">Un relevé du niveau toutes les 30 minutes, plus un à chaque branchement. Conservé 30 jours sur l\'appareil, jamais envoyé.</string>
 
@@ -202,7 +208,7 @@
 
     <!-- Onboarding -->
     <string name="onboarding_title">Bienvenue dans DroidClean</string>
-    <string name="onboarding_message">DroidClean ne supprime jamais rien sans vous le montrer d\'abord.\n\nL\'analyse liste ce qui peut partir ; vous cochez, vous confirmez. Vos documents passent par la corbeille du système, où ils restent récupérables.\n\nPour aller au-delà de ses propres caches, l\'application a besoin de l\'accès au stockage partagé.</string>
+    <string name="onboarding_message">DroidClean ne supprime jamais rien sans vous le montrer d\'abord.\n\nL\'analyse liste ce qui peut partir ; vous cochez, vous confirmez. Vos documents passent par la corbeille du système (Android 11 et plus), où ils restent récupérables ; sur un appareil plus ancien, l\'application refuse de les supprimer plutôt que de les perdre.\n\nPour aller au-delà de ses propres caches, l\'application a besoin de l\'accès au stockage partagé.</string>
     <string name="onboarding_ok">J\'ai compris</string>
 
     <!-- Canaux de notification -->

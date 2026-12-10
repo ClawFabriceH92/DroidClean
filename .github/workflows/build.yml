@@ -6,6 +6,11 @@
 #
 # Signature stable : keystore release stocké en secrets GitHub (DROIDCLEAN_KEYSTORE_*) —
 # indispensable pour les mises à jour automatiques de l'app (même clé à chaque build).
+#
+# Les secrets de signature ne sont exposés qu'à l'étape `assembleRelease`, et
+# seulement sur un push de main ou de tag : une pull request — même depuis une
+# branche du dépôt — ne peut pas les lire. La publication de release est un job
+# séparé, seul à disposer de `contents: write`.
 name: Build APK
 
 on:
@@ -15,8 +20,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Lecture seule par défaut : le job `release` élève ses droits explicitement.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: build-${{ github.ref }}
@@ -25,11 +31,10 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      DROIDCLEAN_KEYSTORE_B64: ${{ secrets.DROIDCLEAN_KEYSTORE_B64 }}
-      DROIDCLEAN_KEYSTORE_PASSWORD: ${{ secrets.DROIDCLEAN_KEYSTORE_PASSWORD }}
-      DROIDCLEAN_KEY_PASSWORD: ${{ secrets.DROIDCLEAN_KEY_PASSWORD }}
-      DROIDCLEAN_KEY_ALIAS: ${{ secrets.DROIDCLEAN_KEY_ALIAS }}
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.apk.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -82,14 +87,31 @@ jobs:
           path: app/build/reports/lint-results-release.html
           if-no-files-found: ignore
 
-      - name: Build signed release APK
+      # Seule étape qui voit le keystore : jamais les tests, le lint ni les
+      # scripts du dépôt. Hors push de main/tag, les secrets sont remplacés par
+      # une chaîne vide et l'APK est produit non signé.
+      - name: Build release APK
+        env:
+          DROIDCLEAN_KEYSTORE_B64: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) && secrets.DROIDCLEAN_KEYSTORE_B64 || '' }}
+          DROIDCLEAN_KEYSTORE_PASSWORD: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) && secrets.DROIDCLEAN_KEYSTORE_PASSWORD || '' }}
+          DROIDCLEAN_KEY_PASSWORD: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) && secrets.DROIDCLEAN_KEY_PASSWORD || '' }}
+          DROIDCLEAN_KEY_ALIAS: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) && secrets.DROIDCLEAN_KEY_ALIAS || '' }}
         run: ./gradlew assembleRelease $GRADLE_VERSION_ARG
 
+      # AGP nomme l'artefact `app-release.apk` quand il est signé et
+      # `app-release-unsigned.apk` sinon : les deux cas doivent fonctionner.
       - name: Nommer l'APK
+        id: apk
         run: |
           VER=$(./gradlew -q --console=plain $GRADLE_VERSION_ARG printVersionName | tail -1)
-          echo "APP_VERSION=$VER" >> "$GITHUB_ENV"
-          cp app/build/outputs/apk/release/app-release.apk "droidclean-v${VER}.apk"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          APK=$(ls app/build/outputs/apk/release/app-release*.apk 2>/dev/null | head -1)
+          if [ -z "$APK" ]; then
+            echo "Aucun APK release produit." >&2
+            ls -R app/build/outputs/apk || true
+            exit 1
+          fi
+          cp "$APK" "droidclean-v${VER}.apk"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -98,10 +120,27 @@ jobs:
           path: droidclean-v*.apk
           if-no-files-found: error
 
+  # Job séparé : lui seul peut écrire dans le dépôt, et il ne reçoit aucun
+  # secret. Une pull request ne peut donc ni exfiltrer la clé ni publier.
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Récupérer l'APK construit
+        uses: actions/download-artifact@v4
+        with:
+          name: droidclean-apk
+
       - name: Publish "latest" release (push on main)
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
+          APP_VERSION: ${{ needs.build.outputs.version }}
         run: |
           # --cleanup-tag : sans ça, le tag "latest" resterait figé sur un ancien commit.
           gh release delete latest --yes --cleanup-tag --repo "${{ github.repository }}" 2>/dev/null || true
@@ -121,6 +160,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
+          APP_VERSION: ${{ needs.build.outputs.version }}
         run: |
           # Les notes de release sont la section correspondante du CHANGELOG :
           # c'est exactement ce que l'app affichera avant de proposer la mise à jour.

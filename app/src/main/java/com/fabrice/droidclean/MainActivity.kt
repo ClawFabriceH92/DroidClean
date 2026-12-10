@@ -63,8 +63,12 @@ class MainActivity : AppCompatActivity() {
     private var pendingUpdate: UpdateInfo? = null
     private var scanning = false
 
-    /** État du bouton de mise à jour : « Vérifier » ou « Installer ». */
-    private var installMode = false
+    /** Action portée par le bouton de la carte « Mises à jour ». */
+    private enum class UpdateAction { CHECK, INSTALL, CANCEL, RETRY }
+
+    private var updateAction = UpdateAction.CHECK
+    /** Une vérification réseau est en cours : le sondage ne doit pas écraser son bouton. */
+    private var checkingUpdate = false
     private var apkFingerprint: String? = null
     private var readyInstallIntent: Intent? = null
     private var apkVerdict: ApkVerifier.Verdict? = null
@@ -86,9 +90,25 @@ class MainActivity : AppCompatActivity() {
 
     private val installPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            // De retour des réglages : si c'est bon, on reprend là où on s'était arrêté.
+            // Le retour des réglages ne modifie ni la taille ni la date de l'APK :
+            // sans invalider l'empreinte, « Installer » ne s'afficherait jamais.
+            apkFingerprint = null
+            readyInstallIntent = null
+            apkVerdict = null
             val info = pendingUpdate
-            if (info != null && AutoUpdater.canRequestInstalls(this)) startDownload(info)
+            if (info != null && AutoUpdater.canRequestInstalls(this)) {
+                lifecycleScope.launch {
+                    withContext(Dispatchers.IO) { refreshApkCache() }
+                    if (readyInstallIntent != null) {
+                        renderDownloadState()
+                    } else if (!AutoUpdater.apkFile(applicationContext).isFile) {
+                        // Aucun APK encore téléchargé : reprendre le téléchargement.
+                        startDownload(info)
+                    } else {
+                        renderDownloadState()
+                    }
+                }
+            }
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -102,7 +122,9 @@ class MainActivity : AppCompatActivity() {
         binding.tvFooter.text = getString(R.string.footer_version, BuildConfig.VERSION_NAME)
 
         if (isFirstRun()) showOnboarding()
-        if (intent?.getBooleanExtra(MainIntent.EXTRA_START_SCAN, false) == true) openJunkScreen()
+        // La tuile et le raccourci doivent passer par la même porte que le bouton :
+        // sans accès au stockage, l'écran de nettoyage serait vide sans explication.
+        if (wantsStartScan(intent)) onAnalyzeClicked()
 
         // Un APK de mise à jour déjà installé n'a plus rien à faire sur le disque.
         lifecycleScope.launch(Dispatchers.IO) { AutoUpdater.discardObsoleteApk(applicationContext) }
@@ -240,6 +262,15 @@ class MainActivity : AppCompatActivity() {
     private fun onAnalyzeClicked() {
         if (Cleaner.hasStorageAccess(this)) openJunkScreen() else requestStorageAccess()
     }
+
+    /**
+     * L'extra de `shortcuts.xml` arrive en `String` ; celui de la tuile en
+     * `Boolean`. `getBooleanExtra` seul renverrait silencieusement `false` pour
+     * un raccourci, qui n'analyserait donc jamais.
+     */
+    private fun wantsStartScan(intent: Intent?): Boolean =
+        intent?.getBooleanExtra(MainIntent.EXTRA_START_SCAN, false) == true ||
+            intent?.getStringExtra(MainIntent.EXTRA_START_SCAN) == "true"
 
     private fun openJunkScreen() {
         startActivity(Intent(this, JunkActivity::class.java))
@@ -504,6 +535,8 @@ class MainActivity : AppCompatActivity() {
     // --------------------------------------------------------------- mises à jour
 
     private fun checkUpdateNow() {
+        updateAction = UpdateAction.CHECK
+        checkingUpdate = true
         binding.btnCheckUpdate.isEnabled = false
         binding.btnCheckUpdate.setText(R.string.update_checking)
         binding.tvUpdateStatus.setText(R.string.update_checking)
@@ -524,6 +557,7 @@ class MainActivity : AppCompatActivity() {
                 UpdateManager.CheckResult.Failed ->
                     binding.tvUpdateStatus.setText(R.string.update_check_failed)
             }
+            checkingUpdate = false
             binding.btnCheckUpdate.setText(R.string.update_check_now)
             binding.btnCheckUpdate.isEnabled = true
         }
@@ -591,10 +625,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun renderDownloadState() {
+        // Pendant une vérification réseau, l'état affiché est celui de la vérification.
+        if (checkingUpdate) return
         val progress = withContext(Dispatchers.IO) { AutoUpdater.progress(applicationContext) }
-        if (progress != null && !progress.failed) {
-            showDownloadProgress(progress)
-            return
+        if (progress != null) {
+            when {
+                progress.failed -> {
+                    showDownloadFailed()
+                    return
+                }
+                // « En attente de Wi-Fi » n'est pas un téléchargement à 0 %.
+                progress.pending -> {
+                    showDownloadPending()
+                    return
+                }
+                else -> {
+                    showDownloadProgress(progress)
+                    return
+                }
+            }
         }
         withContext(Dispatchers.IO) { refreshApkCache() }
         val ready = readyInstallIntent
@@ -622,13 +671,53 @@ class MainActivity : AppCompatActivity() {
         } else {
             binding.progressUpdate.isIndeterminate = true
         }
+        offerCancel()
+    }
+
+    /** Transfert bloqué en attente de réseau : état explicite, annulation possible. */
+    private fun showDownloadPending() {
+        binding.progressUpdate.visibility = View.VISIBLE
+        binding.progressUpdate.isIndeterminate = true
+        binding.tvUpdateStatus.setText(R.string.update_pending_wifi)
+        offerCancel()
+    }
+
+    /** Un téléchargement interrompu doit être annoncé, avec un moyen de réessayer. */
+    private fun showDownloadFailed() {
+        binding.progressUpdate.visibility = View.GONE
+        binding.tvUpdateStatus.setText(R.string.update_download_failed)
+        if (updateAction == UpdateAction.RETRY) return
+        updateAction = UpdateAction.RETRY
+        binding.btnCheckUpdate.setText(R.string.update_retry)
+        binding.btnCheckUpdate.setOnClickListener { checkUpdateNow() }
+    }
+
+    /** Tant qu'un transfert vit, le bouton annule au lieu de relancer une vérification. */
+    private fun offerCancel() {
+        if (updateAction == UpdateAction.CANCEL) return
+        updateAction = UpdateAction.CANCEL
+        binding.btnCheckUpdate.setText(R.string.cancel)
+        binding.btnCheckUpdate.setOnClickListener { cancelDownload() }
+    }
+
+    private fun cancelDownload() {
+        binding.btnCheckUpdate.isEnabled = false
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) { AutoUpdater.cancel(applicationContext) }
+            binding.btnCheckUpdate.isEnabled = true
+            binding.tvUpdateStatus.setText(R.string.update_cancelled)
+            apkFingerprint = null
+            readyInstallIntent = null
+            apkVerdict = null
+            showCheckButton()
+        }
     }
 
     private fun showReadyToInstall(intent: Intent) {
         binding.progressUpdate.visibility = View.GONE
         binding.tvUpdateStatus.setText(R.string.update_ready)
-        if (installMode) return
-        installMode = true
+        if (updateAction == UpdateAction.INSTALL) return
+        updateAction = UpdateAction.INSTALL
         binding.btnCheckUpdate.setText(R.string.update_install)
         binding.btnCheckUpdate.setOnClickListener { runCatching { startActivity(intent) } }
     }
@@ -636,8 +725,8 @@ class MainActivity : AppCompatActivity() {
     /** Rend au bouton son rôle de vérification si l'APK a disparu entre-temps. */
     private fun showCheckButton() {
         binding.progressUpdate.visibility = View.GONE
-        if (!installMode) return
-        installMode = false
+        if (updateAction == UpdateAction.CHECK) return
+        updateAction = UpdateAction.CHECK
         binding.btnCheckUpdate.setText(R.string.update_check_now)
         binding.btnCheckUpdate.setOnClickListener { checkUpdateNow() }
     }

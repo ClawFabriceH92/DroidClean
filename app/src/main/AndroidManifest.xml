@@ -30,6 +30,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Android 10 (API 29) : sans cet attribut, le stockage cloisonné s'applique
+         et l'analyse ne voit que les fichiers possédés par l'app. Ignoré à partir
+         d'Android 11, où « Accès à tous les fichiers » prend le relais. -->
     <application
         android:name=".DroidCleanApp"
         android:allowBackup="true"
@@ -39,9 +42,11 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:localeConfig="@xml/locales_config"
+        android:requestLegacyExternalStorage="true"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.DroidClean"
+        tools:ignore="ScopedStorage"
         tools:targetApi="35">
 
         <!-- Plus de `screenOrientation="portrait"` : le verrou d'orientation est

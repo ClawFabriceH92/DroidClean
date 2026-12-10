@@ -1,13 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  L'identifiant de téléchargement DownloadManager est local à l'appareil : le
-  sauvegarder n'a aucun sens (il pointerait sur un téléchargement inexistant).
-  Le rapport de plantage et l'APK téléchargé n'ont rien à faire dans une
-  sauvegarde non plus. L'historique des nettoyages, lui, mérite d'être conservé.
+  L'application revendique le « tout local » : rien de ce qu'elle mesure ne doit
+  partir dans une sauvegarde cloud ni dans un transfert d'appareil.
+
+  Sont donc exclus :
+  - l'identifiant de téléchargement DownloadManager (local à l'appareil) ;
+  - le rapport de plantage et l'APK de mise à jour téléchargé ;
+  - les préférences de mesure (nettoyage, historique, batterie) et les relevés
+    `battery/samples.csv`, qui n'ont de sens que sur cet appareil.
 -->
 <full-backup-content>
     <exclude domain="sharedpref" path="droidclean_update.xml" />
     <exclude domain="sharedpref" path="droidcleanupdate.xml" />
+    <exclude domain="sharedpref" path="droidclean_clean.xml" />
+    <exclude domain="sharedpref" path="droidclean_history.xml" />
+    <exclude domain="sharedpref" path="droidclean_battery.xml" />
     <exclude domain="file" path="crash/" />
+    <exclude domain="file" path="battery/" />
     <exclude domain="external" path="Download/" />
 </full-backup-content>
