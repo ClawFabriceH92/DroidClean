@@ -21,7 +21,17 @@ object AutoUpdater {
     private const val APK_NAME = "droidclean-update.apk"
 
     /** Avancement d'un téléchargement en cours. */
-    data class Progress(val downloadedBytes: Long, val totalBytes: Long, val failed: Boolean) {
+    data class Progress(
+        val downloadedBytes: Long,
+        val totalBytes: Long,
+        val failed: Boolean,
+        /**
+         * En attente (Wi-Fi, file d'attente, reprise) : aucun octet ne progresse
+         * encore. Sans cet état, une requête bloquée par « Wi-Fi uniquement »
+         * ressemble à un téléchargement à 0 %.
+         */
+        val pending: Boolean = false,
+    ) {
         /** 0..100, ou -1 quand la taille totale est encore inconnue. */
         val percent: Int
             get() = if (totalBytes > 0) {
@@ -29,6 +39,26 @@ object AutoUpdater {
             } else {
                 -1
             }
+    }
+
+    /** Hôtes autorisés pour un APK de mise à jour : GitHub Releases uniquement. */
+    private val TRUSTED_HOSTS = setOf(
+        "github.com",
+        "objects.githubusercontent.com",
+        "github-releases.githubusercontent.com",
+    )
+
+    /** Refuse tout ce qui n'est pas un APK servi en HTTPS par GitHub. */
+    fun isTrustedDownloadUrl(url: String): Boolean {
+        // `java.net.URI` plutôt qu'`android.net.Uri` : la règle reste ainsi
+        // vérifiable par un test unitaire, sans Android.
+        val uri = try {
+            java.net.URI(url)
+        } catch (_: Exception) {
+            return false
+        }
+        return uri.scheme?.equals("https", ignoreCase = true) == true &&
+            uri.host?.lowercase() in TRUSTED_HOSTS
     }
 
     fun apkFile(context: Context): File =
@@ -59,6 +89,11 @@ object AutoUpdater {
 
     /** Lance le téléchargement en arrière-plan (notification native DownloadManager). */
     fun download(context: Context, url: String, title: String, description: String): Boolean {
+        // L'URL vient d'un JSON distant : on n'ouvre pas une connexion vers
+        // n'importe quel hôte, même si la signature de l'APK est vérifiée après.
+        if (!isTrustedDownloadUrl(url)) return false
+        // Ne jamais écraser un transfert déjà en cours.
+        if (progress(context)?.takeIf { !it.failed } != null) return false
         val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
             ?: return false
         return try {
@@ -94,16 +129,22 @@ object AutoUpdater {
                     cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
                 )
                 if (status == DownloadManager.STATUS_SUCCESSFUL) return null
+                val downloaded = cursor.getLong(
+                    cursor.getColumnIndexOrThrow(
+                        DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR
+                    )
+                )
+                val total = cursor.getLong(
+                    cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                )
                 Progress(
-                    downloadedBytes = cursor.getLong(
-                        cursor.getColumnIndexOrThrow(
-                            DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR
-                        )
-                    ),
-                    totalBytes = cursor.getLong(
-                        cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
-                    ),
+                    downloadedBytes = downloaded,
+                    totalBytes = total,
                     failed = status == DownloadManager.STATUS_FAILED,
+                    // PENDING : pas encore démarré (Wi-Fi requis, file d'attente).
+                    // PAUSED : interrompu, en attente de réseau pour reprendre.
+                    pending = status == DownloadManager.STATUS_PENDING ||
+                        status == DownloadManager.STATUS_PAUSED,
                 )
             }
         } catch (_: Exception) {
@@ -163,12 +204,28 @@ object AutoUpdater {
     }
 
     /**
+     * Annule le téléchargement en cours et oublie son identifiant.
+     *
+     * `DownloadManager.remove()` supprime aussi le fichier partiel : il ne doit
+     * pas rester un APK tronqué que `ApkVerifier` déclarerait illisible.
+     */
+    fun cancel(context: Context) {
+        val id = lastDownloadId(context).takeIf { it >= 0 } ?: return
+        val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+        if (dm != null) runCatching { dm.remove(id) }
+        prefs(context).edit().remove(KEY_DOWNLOAD_ID).apply()
+    }
+
+    /**
      * Supprime l'APK devenu inutile — installé, ou plus récent que rien.
      *
      * Une app de nettoyage qui laisse traîner dix mégaoctets d'installeur périmé
      * dans son propre dossier serait mal placée pour donner des leçons.
      */
     fun discardObsoleteApk(context: Context): Boolean {
+        // Un fichier en cours d'écriture donne MISSING/UNREADABLE : le supprimer
+        // pendant le transfert corromprait le téléchargement en cours.
+        if (progress(context) != null) return false
         val file = apkFile(context)
         if (!file.isFile) return false
         val verdict = ApkVerifier.verify(context, file)
