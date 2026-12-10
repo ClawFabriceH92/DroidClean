@@ -10,8 +10,11 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.fabrice.droidclean.R
 import com.fabrice.droidclean.analyze.StorageAnalyzer
+import com.fabrice.droidclean.clean.CleanScheduler
 import com.fabrice.droidclean.clean.Cleaner
+import com.fabrice.droidclean.clean.Trash
 import com.fabrice.droidclean.databinding.ActivityAnalyzeBinding
+import com.fabrice.droidclean.history.CleanHistory
 import com.fabrice.droidclean.util.Sizes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -139,19 +142,45 @@ class AnalyzeActivity : AppCompatActivity() {
             .show()
     }
 
+    /**
+     * Même chemin que l'écran « Éléments nettoyables » : corbeille, chemins
+     * protégés, comptabilité et historique. Un `File.delete()` direct rendait la
+     * suppression définitive ici et réversible ailleurs.
+     */
     private fun delete(file: File) {
         lifecycleScope.launch {
-            val size = file.length()
-            val deleted = withContext(Dispatchers.IO) { runCatching { file.delete() }.getOrDefault(false) }
-            if (deleted) {
-                Ui.snack(
-                    binding.analyzeRoot,
-                    getString(R.string.analyze_deleted, Sizes.bytes(this@AnalyzeActivity, size)),
-                )
-                load()
-            } else {
-                Ui.snack(binding.analyzeRoot, getString(R.string.analyze_delete_failed))
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    Cleaner.deleteUserFiles(
+                        context = applicationContext,
+                        files = listOf(file),
+                        useTrash = CleanScheduler.useTrash(applicationContext),
+                    )
+                }.getOrElse { Cleaner.CleanOutcome.EMPTY }
             }
+            val freed = outcome.freedBytes
+            val trashed = outcome.trashedBytes
+            if (freed <= 0L && trashed <= 0L) {
+                val message = if (CleanScheduler.useTrash(applicationContext) && !Trash.isSupported()) {
+                    R.string.analyze_delete_no_trash
+                } else {
+                    R.string.analyze_delete_failed
+                }
+                Ui.snack(binding.analyzeRoot, getString(message))
+                return@launch
+            }
+            CleanHistory.record(applicationContext, outcome)
+            val freedText = Sizes.bytes(this@AnalyzeActivity, freed)
+            val trashedText = Sizes.bytes(this@AnalyzeActivity, trashed)
+            val message = when {
+                freed > 0L && trashed > 0L ->
+                    getString(R.string.analyze_deleted, freedText) + " · " +
+                        getString(R.string.clean_trashed, trashedText)
+                trashed > 0L -> getString(R.string.clean_trashed, trashedText)
+                else -> getString(R.string.analyze_deleted, freedText)
+            }
+            Ui.snack(binding.analyzeRoot, message)
+            load()
         }
     }
 }

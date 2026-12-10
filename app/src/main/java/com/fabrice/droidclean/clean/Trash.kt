@@ -18,7 +18,10 @@ import java.io.File
  *
  * Attention : **un fichier à la corbeille occupe toujours l'espace disque.** Il
  * ne doit donc jamais être compté comme « libéré » — d'où la distinction entre
- * `freedBytes` et `trashedBytes` dans [CleanOutcome].
+ * `freedBytes` et `trashedBytes` dans [Cleaner.CleanOutcome].
+ *
+ * Un échec n'est jamais une invitation à supprimer pour de bon : [Cleaner]
+ * refuse alors la suppression des documents et le signale.
  */
 internal object Trash {
 
@@ -66,8 +69,8 @@ internal object Trash {
                 byPath.filterValues { !it.exists() }.keys
             }
         } catch (_: Exception) {
-            // Volume non indexé, colonne refusée, fabricant exotique : on retombe
-            // simplement sur la suppression classique.
+            // Volume non indexé, colonne refusée, fabricant exotique : aucun fichier
+            // n'est réputé traité. L'appelant doit s'abstenir de le supprimer.
             emptySet()
         }
     }

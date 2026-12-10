@@ -20,6 +20,9 @@ import java.io.File
  * pures voisines, qui sont testées ; cet objet ne fait que traduire le monde
  * Android en `File`.
  *
+ * Invariant : un document de l'utilisateur passe par la corbeille ou n'est pas
+ * supprimé du tout. Jamais de bascule silencieuse vers une suppression sèche.
+ *
  * Rappel des limites de la plateforme :
  * - `Android/data` est inaccessible depuis Android 11, même en « Accès à tous les fichiers » ;
  * - les caches des autres applications sont hors de portée sans root depuis Android 7 ;
@@ -122,9 +125,14 @@ object Cleaner {
     /**
      * Supprime les éléments choisis.
      *
-     * Les documents de l'utilisateur ([JunkCategory.isSafe] à `false`) passent par
-     * la corbeille du système quand [useTrash] le permet ; les caches, eux, sont
-     * toujours supprimés définitivement — ils se régénèrent.
+     * Règle absolue : un document de l'utilisateur ([JunkCategory.isSafe] à
+     * `false`) n'est **jamais** supprimé définitivement quand la corbeille est
+     * demandée. Si elle est indisponible ou échoue, l'élément reste en place et
+     * est compté dans `failed` ; l'utilisateur peut désactiver explicitement
+     * l'option corbeille s'il accepte une suppression définitive.
+     *
+     * Les caches sûrs, eux, sont toujours supprimés définitivement — ils se
+     * régénèrent.
      *
      * À appeler hors du thread principal.
      */
@@ -135,35 +143,49 @@ object Cleaner {
     ): CleanOutcome {
         if (items.isEmpty()) return CleanOutcome.EMPTY
         val guarded = protectedPaths(context)
-
-        val (userContent, regenerable) = items.partition { !it.category.isSafe }
-        var trashedBytes = 0L
-        var trashedFiles = 0
-        val alreadyHandled = HashSet<String>()
-
-        if (useTrash && Trash.isSupported() && userContent.isNotEmpty()) {
-            val candidates = userContent.flatMap { regularFilesUnder(it.file) }
-            val sizes = candidates.associate { it.absolutePath to it.length() }
-            val trashed = Trash.trash(context, candidates)
-            trashed.forEach { path ->
-                trashedBytes += sizes[path] ?: 0L
-                trashedFiles++
-            }
-            alreadyHandled += trashed
-        }
-
-        // Ce qui n'a pas pu aller à la corbeille est supprimé pour de bon ;
-        // les dossiers vidés par la corbeille disparaissent au passage.
-        val outcome = FileDeleter.delete(regenerable + userContent, guarded)
-        Trash.notifyDeleted(context, outcome.deletedPaths + alreadyHandled)
+        val result = CleanExecutor(
+            trashEnabled = useTrash,
+            trashSupported = Trash.isSupported(),
+            trash = { files -> Trash.trash(context, files) },
+            delete = { selection, protected -> FileDeleter.delete(selection, protected) },
+        ).run(items, guarded)
+        Trash.notifyDeleted(context, result.deletedPaths + result.trashedPaths)
 
         return CleanOutcome(
-            freedBytes = outcome.freedBytes,
-            trashedBytes = trashedBytes,
-            deletedFiles = outcome.deletedFiles,
-            trashedFiles = trashedFiles,
-            failed = outcome.failed,
+            freedBytes = result.freedBytes,
+            trashedBytes = result.trashedBytes,
+            deletedFiles = result.deletedFiles,
+            trashedFiles = result.trashedFiles,
+            failed = result.failed,
         )
+    }
+
+    /**
+     * Supprime des fichiers choisis individuellement (écran « Analyser l'espace »).
+     *
+     * Ils sont traités comme des documents de l'utilisateur : même politique de
+     * corbeille, mêmes chemins protégés, même comptabilité que [clean]. C'est ce
+     * qui garantit qu'un fichier n'est pas définitivement supprimé sur un écran
+     * et récupérable sur l'autre.
+     */
+    fun deleteUserFiles(
+        context: Context,
+        files: List<File>,
+        useTrash: Boolean = true,
+    ): CleanOutcome {
+        if (files.isEmpty()) return CleanOutcome.EMPTY
+        val items = files.map { file ->
+            JunkItem(
+                file = file,
+                // Seule la partition « document utilisateur » compte ici ; la
+                // catégorie n'est jamais affichée.
+                category = JunkCategory.DOWNLOADS,
+                sizeBytes = FileTree.sizeOf(file),
+                lastModified = file.lastModified(),
+                isDirectory = file.isDirectory,
+            )
+        }
+        return clean(context, items, useTrash)
     }
 
     /**
@@ -174,14 +196,5 @@ object Cleaner {
         val scan = scan(context)
         val safe = scan.items.filter { it.category.isSafe }
         return clean(context, safe, useTrash = false)
-    }
-
-    /** Fichiers ordinaires contenus dans [root] (lui-même s'il n'est pas un dossier). */
-    private fun regularFilesUnder(root: File): List<File> {
-        if (!root.exists() || FileTree.isSymlink(root)) return emptyList()
-        if (!root.isDirectory) return listOf(root)
-        val out = ArrayList<File>()
-        FileTree.walk(listOf(root)) { out.add(it) }
-        return out
     }
 }

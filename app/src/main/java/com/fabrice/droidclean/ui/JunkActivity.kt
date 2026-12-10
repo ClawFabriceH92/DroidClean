@@ -14,6 +14,7 @@ import com.fabrice.droidclean.clean.JunkCategory
 import com.fabrice.droidclean.clean.JunkFilter
 import com.fabrice.droidclean.clean.JunkItem
 import com.fabrice.droidclean.clean.JunkScan
+import com.fabrice.droidclean.clean.Trash
 import com.fabrice.droidclean.databinding.ActivityJunkBinding
 import com.fabrice.droidclean.history.CleanHistory
 import com.fabrice.droidclean.util.Sizes
@@ -131,6 +132,14 @@ class JunkActivity : AppCompatActivity() {
         adapter.submit(rows)
 
         binding.tvJunkEmpty.visibility = if (rows.isEmpty() && !busy) View.VISIBLE else View.GONE
+        // Une liste vide à cause d'un filtre n'est pas un stockage propre.
+        binding.tvJunkEmpty.setText(
+            if (rows.isEmpty() && scan.items.isNotEmpty()) {
+                R.string.junk_empty_filtered
+            } else {
+                R.string.junk_empty
+            }
+        )
         binding.tvJunkSummary.text = getString(
             R.string.junk_summary,
             Sizes.bytes(this, selectedBytes()),
@@ -192,8 +201,15 @@ class JunkActivity : AppCompatActivity() {
         val items = selectedItems()
         if (items.isEmpty()) return
         val useTrash = CleanScheduler.useTrash(this)
+        // Le message doit refléter ce que le code fera vraiment : le simple
+        // réglage ne suffit pas si la plateforme n'a pas de corbeille.
+        val messageRes = when {
+            !useTrash -> R.string.junk_confirm_message_no_trash
+            !Trash.isSupported() -> R.string.junk_confirm_message_trash_unavailable
+            else -> R.string.junk_confirm_message
+        }
         val message = getString(
-            if (useTrash) R.string.junk_confirm_message else R.string.junk_confirm_message_no_trash,
+            messageRes,
             items.size,
             Sizes.bytes(this, items.sumOf { it.sizeBytes }),
         )
