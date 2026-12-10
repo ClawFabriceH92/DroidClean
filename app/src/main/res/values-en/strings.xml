@@ -35,12 +35,13 @@
     <string name="clean_history_none">No cleanup this month</string>
     <string name="clean_freed">%1$s freed</string>
     <string name="clean_trashed">%1$s moved to the bin (recoverable for ~30 days)</string>
-    <string name="clean_failed">%1$d item(s) could not be deleted</string>
+    <string name="clean_failed">%1$d item(s) left in place — could not be deleted</string>
     <string name="clean_nothing">Nothing to clean</string>
 
     <string name="junk_title">Cleanable items</string>
     <string name="junk_scanning">Scanning storage…</string>
     <string name="junk_empty">Nothing to clean here. Your storage is already tidy.</string>
+    <string name="junk_empty_filtered">No item matches the filters. Uncheck “Safe only”, “Over 10 MB” or “Older than 30 days” to see the list again.</string>
     <string name="junk_summary">%1$s selected out of %2$s found</string>
     <string name="junk_nothing_selected">No item selected</string>
     <string name="junk_selection">%1$d item(s) — %2$s</string>
@@ -56,6 +57,7 @@
     <string name="junk_confirm_title">Confirm cleanup</string>
     <string name="junk_confirm_message">%1$d item(s), %2$s in total.\n\nCaches are deleted permanently. Your documents go to the system bin, where they stay recoverable for about 30 days.</string>
     <string name="junk_confirm_message_no_trash">%1$d item(s), %2$s in total.\n\nThis deletion is permanent: the bin is disabled in settings.</string>
+    <string name="junk_confirm_message_trash_unavailable">%1$d item(s), %2$s in total.\n\nThe system bin is not available on this device (Android 11 required): your documents will not be deleted. Turn off “Use the system bin” in settings if you accept permanent deletion.</string>
     <string name="junk_confirm_action">Clean</string>
     <string name="junk_category_header">%1$s — %2$s</string>
 
@@ -88,6 +90,7 @@
     <string name="analyze_delete">Delete this file</string>
     <string name="analyze_deleted">%1$s freed</string>
     <string name="analyze_delete_failed">Could not delete.</string>
+    <string name="analyze_delete_no_trash">Could not delete: the system bin does not exist on this device (Android 11 required). Turn off “Use the system bin” in settings to delete permanently.</string>
 
     <string name="apps_title">📱 Apps</string>
     <string name="apps_info">%1$d app(s) installed · %2$d system</string>
@@ -163,6 +166,9 @@
     <string name="update_downloading_description">Downloading version %1$s</string>
     <string name="update_progress">Downloading: %1$d%%</string>
     <string name="update_download_failed">The download failed.</string>
+    <string name="update_retry">Retry</string>
+    <string name="update_pending_wifi">Waiting for Wi-Fi to download the update.</string>
+    <string name="update_cancelled">Download cancelled.</string>
     <string name="update_ready">Update ready to install</string>
     <string name="update_install">Install</string>
     <string name="update_permission_needed">First allow installing unknown apps.</string>
@@ -176,7 +182,7 @@
     <string name="maintenance_auto_clean">Clear caches weekly</string>
     <string name="maintenance_auto_clean_hint">In the background, while the device is idle. Never touches your documents.</string>
     <string name="maintenance_use_trash">Use the system bin</string>
-    <string name="maintenance_use_trash_hint">Your documents stay recoverable for about 30 days. Without this, deletion is permanent.</string>
+    <string name="maintenance_use_trash_hint">Your documents stay recoverable for about 30 days (Android 11+). Without this, deletion is permanent.</string>
     <string name="maintenance_battery_tracking">Measure battery life</string>
     <string name="maintenance_battery_tracking_hint">One level reading every 30 minutes, plus one each time you plug in. Kept on the device for 30 days, never sent anywhere.</string>
 
@@ -185,7 +191,7 @@
     <string name="privacy_message">DroidClean sends no personal data anywhere. Its only outgoing connection queries GitHub\'s public API to check for a newer version.\n\nWhy each permission:\n\n• All files access — read and delete the files you select. Scoped storage makes this impossible otherwise.\n• Usage access — compute real app sizes and last-used dates.\n• App list — count installed apps and spot leftovers from uninstalled ones.\n• Install apps — install the downloaded update.\n• Notifications — tell you an update is ready.\n• Internet — query GitHub Releases.\n\nCrash reports stay on the device until you choose to share them.</string>
 
     <string name="onboarding_title">Welcome to DroidClean</string>
-    <string name="onboarding_message">DroidClean never deletes anything without showing it to you first.\n\nThe scan lists what can go; you tick, you confirm. Your documents go through the system bin, where they stay recoverable.\n\nTo go beyond its own caches, the app needs shared storage access.</string>
+    <string name="onboarding_message">DroidClean never deletes anything without showing it to you first.\n\nThe scan lists what can go; you tick, you confirm. Your documents go through the system bin (Android 11+), where they stay recoverable; on an older device the app refuses to delete them rather than losing them.\n\nTo go beyond its own caches, the app needs shared storage access.</string>
     <string name="onboarding_ok">Got it</string>
 
     <string name="channel_updates_name">Updates</string>
