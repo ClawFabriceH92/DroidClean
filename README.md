@@ -83,7 +83,7 @@ util/Formats.kt          tailles, pourcentages, durées
 ```
 
 Les objets `Cleaner`, `AppStorage`, `StorageInfo`, `BatteryInfo` sont de fines
-façades Android au-dessus. C'est ce qui permet aux 49 tests unitaires de couvrir
+façades Android au-dessus. C'est ce qui permet aux tests unitaires de couvrir
 le code le plus dangereux de l'application.
 
 ## Build
